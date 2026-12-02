@@ -1,11 +1,12 @@
 """
 ME 203 Project - Flashover in a battery storage room (zone model)
-Layout only: fill in the TODOs yourself.
 """
 
 import numpy as np
 import math
 import matplotlib.pyplot as plt
+from matplotlib.ticker import MultipleLocator
+import pandas as pd
 from scipy.optimize import minimize   # imported, not used yet
 
 
@@ -43,7 +44,7 @@ def heat_loss_area():
     return A_t
 
 
-A_T = A_T = heat_loss_area()
+A_T = heat_loss_area()
 
 
 # ----------------------------------------------------------------------
@@ -101,6 +102,9 @@ history = []                   # store (i, H_s, T_s_inf, a, b, theta_inf, tau)
 
 H_s, T_s_inf = H_s_guess, T_s_inf_guess
 
+a0, b0 = coefficients(H_s_guess, T_s_inf_guess)
+history.append([0, H_s_guess, T_s_inf_guess, a0, b0, a0/b0, 1/b0])
+
 # solving for Hs using mass balance Mdotp - Mdotv = 0
 for i in range(1, n_iter + 1):
     # TODO 1: solve mass_balance_residual(H_s, T_s_inf) = 0 for H_s
@@ -140,8 +144,20 @@ for i in range(1, n_iter + 1):
 
     # TODO 5: history.append(...)
     history.append([i, H_s, T_s_inf, a, b, theta_inf, tau])
-    
+
+    print(f"i={i}  H_s={H_s:.2f} m  T_s_inf={T_s_inf-273.15:.2f} C  "
+          f"resid={mass_balance:.2e}  a={a:.2f}  b={b:.4f}  "
+          f"theta_inf={theta_inf:.2f} K  tau={tau:.2f} s")
+
     pass
+
+
+# Round output values: 2 decimals except b (4 decimals)
+df = pd.DataFrame(history, columns=["i","H_s","T_s_inf","a","b","theta_inf","tau"])
+df = df.round({"H_s": 2, "T_s_inf": 2, "a": 2, "b": 4,
+               "theta_inf": 2, "tau": 2})
+print(df)
+df.to_csv("iterations.csv", index=False)
 
 
 # ----------------------------------------------------------------------
@@ -167,13 +183,33 @@ def T_s_of_t_C(t, theta_inf, tau):
 # ----------------------------------------------------------------------
 # 6. PLOT (part d)
 # ----------------------------------------------------------------------
-# t = np.linspace(0, t_end, N)   # TODO: choose t_end so the room nears ambient
-# T_C = T_s_of_t_C(t, theta_inf, tau)
-# plt.plot(t, T_C)
-# plt.axhline(T_s_inf - 273.15, ls="--")   # steady-state line
-# plt.xlabel("t (s)"); plt.ylabel("T_s (deg C)")
-# plt.show()
+t_end = t_b + 5 * tau                       # ~5 time constants after burnout -> near ambient
+t = np.linspace(0, t_end, 1000)
+t = np.sort(np.append(t, t_b))              # make sure t_b is exactly on the grid
+T_C = T_s_of_t_C(t, theta_inf, tau)
 
+burn  = t <= t_b                            # growth phase
+decay = t >= t_b                            # cooling phase (shares the t_b point, so no gap)
+
+c_burn  = "#de2828"                         # soft red
+c_decay = "#348df4"                         # soft blue
+
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.plot(t[burn],  T_C[burn],  color=c_burn,  lw=2.5, label="Growth (burning)")
+ax.plot(t[decay], T_C[decay], color=c_decay, lw=2.5, label="Decay (cooling)")
+ax.axhline(T_s_inf - 273.15, color="gray", ls="--", lw=1,
+           label=fr"Steady state $T_{{s,\infty}}$ = {T_s_inf - 273.15:.0f} °C")
+ax.axvline(t_b, color="gray", ls=":", lw=1, label=f"Burnout $t_b$ = {t_b:.0f} s")
+
+ax.set_xlabel("t (s)")
+ax.set_ylabel(r"$T_s$ (°C)")
+ax.set_xlim(0, t_end)
+ax.xaxis.set_major_locator(MultipleLocator(5))
+ax.grid(alpha=0.25)
+ax.legend(frameon=False)
+fig.tight_layout()
+fig.savefig("smoke_temperature.png", dpi=300)
+plt.show()
 
 # ----------------------------------------------------------------------
 # 7. SENSITIVITY (part e): wrap section 4 in a function
